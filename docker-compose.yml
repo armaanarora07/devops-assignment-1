@@ -1,0 +1,57 @@
+version: "3.9"
+
+services:
+
+  # ─── PostgreSQL Database ──────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: postgres_db
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # Named volume — data persists across restarts
+    networks:
+      macvlan_net:
+        ipv4_address: 172.18.180.101      # Static IP on WSL macvlan subnet
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ─── FastAPI Backend ──────────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fastapi_backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    networks:
+      macvlan_net:
+        ipv4_address: 172.18.180.102      # Static IP on WSL macvlan subnet
+    depends_on:
+      db:
+        condition: service_healthy         # Wait for DB to be ready before starting
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+# ─── Named Volume ─────────────────────────────────────────────────────────────
+volumes:
+  pgdata:
+    name: postgres_persistent_data
+
+# ─── External Macvlan Network ─────────────────────────────────────────────────
+# NOTE: This network must be created manually BEFORE running docker-compose up
+# See the network creation command in the README
+networks:
+  macvlan_net:
+    external: true
+    name: macvlan_net
